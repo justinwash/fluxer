@@ -17,8 +17,13 @@ env:
   UPSTREAM: https://github.com/fluxerapp/fluxer.git
 
 jobs:
+  compat:
+    name: compatibility
+    uses: ./.github/workflows/cyberhunks-compat.yaml
+
   release:
     name: build and publish
+    needs: compat
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:

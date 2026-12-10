@@ -51,7 +51,28 @@ It builds the same native Linux tarball upstream ships, from this branch, and pu
 binary whose version doesn't match) and `rexctl-release.json`, the file rexctl reads to find a release. Our version is
 the upstream version with the last number raised by how many commits we carry (Fluxer 2026.1210.62823 plus 3
 commits is 2026.1210.62826), so rexctl treats it as newer than the release it's built on and older than upstream's
-next one. A build takes roughly one to two hours.
+next one. A build takes about 25 minutes, after the compatibility check below passes.
+
+## Compatibility check: nobody gets left behind
+
+Not everyone runs our newest build: Mac users keep the official Fluxer app, desktop apps update when they restart,
+and a rollback puts the previous release back on the same database. So every push to `cyberhunks`, and every release
+build before it starts, runs **cyberhunks compatibility** (`.github/workflows/cyberhunks-compat.yaml`), which looks at
+what our commits changed compared with the upstream release we build on:
+
+- **REST API:** it regenerates the API description from our code and compares it with upstream's using oasdiff.
+  Removing or renaming an endpoint or field, changing a type, or adding a required parameter fails. New endpoints and
+  optional fields pass.
+- **Database:** it compares `tools/dev/cassandra_target_schema.json`. Removing a table, column, type or field, or
+  changing a column type or primary key fails. New tables and columns pass.
+- **Parts with nothing to compare against** (the gateway, the Postgres store, the protobuf messages): any commit of
+  ours that touches them needs a line in its message saying why older clients keep working:
+  `Compat-reviewed: only adds an optional field to READY`
+- **Upstream's own typecheck and tests**, run on our branch.
+
+If a break really is needed, add `Compat-break: <why, and what happens to older clients>` to the commit's message and
+the check lets it through, printing it in the build log. Run it locally with
+`python3 tools/cyberhunks/compat_check.py --skip-api` (the API part needs `pnpm openapi:generate` and oasdiff).
 
 ## Installing it on the server
 

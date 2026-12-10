@@ -1,0 +1,124 @@
+# Cyberhunks: make sure our commits don't break older clients (the official Fluxer apps, desktop apps that haven't
+# updated yet) or a rollback. Runs on every push to cyberhunks, and the release build won't start unless it passes.
+# What it checks and how to allow a deliberate break: tools/cyberhunks/compat_check.py and CYBERHUNKS.md.
+name: cyberhunks compatibility
+
+on:
+  push:
+    branches:
+      - cyberhunks
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cyberhunks-compat-${{ github.ref }}
+
+env:
+  UPSTREAM: https://github.com/fluxerapp/fluxer.git
+  OASDIFF_VERSION: 1.42.0
+  OASDIFF_SHA256: 38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462
+  CARGO_PROFILE_DEV_DEBUG: none
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  compat:
+    name: API, database and gateway
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FLUXER_CI_BIN: ${{ github.workspace }}/target/debug/fluxer-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: fetch upstream release tags
+        run: git fetch -q --no-tags "$UPSTREAM" '+refs/tags/fluxer-release@*:refs/tags/fluxer-release@*'
+
+      - name: install oasdiff
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o oasdiff.tar.gz "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          echo "${OASDIFF_SHA256}  oasdiff.tar.gz" | sha256sum -c -
+          tar -xzf oasdiff.tar.gz oasdiff
+          sudo install -m 755 oasdiff /usr/local/bin/oasdiff
+          oasdiff --version
+
+      - name: Set up Rust toolchain (CI helpers)
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: "1.100.1"
+          targets: wasm32-unknown-unknown
+
+      - name: Set up ci helper
+        uses: ./.github/actions/ci-helper
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: '"$FLUXER_CI_BIN" ci --step install_dependencies'
+
+      - name: generate the API description from our code
+        run: pnpm openapi:generate
+
+      - name: compare with the upstream release we build on
+        run: python3 tools/cyberhunks/compat_check.py
+
+  typecheck:
+    name: upstream typecheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      FLUXER_CI_BIN: ${{ github.workspace }}/target/debug/fluxer-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: "1.100.1"
+          targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/ci-helper
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26'
+          cache: 'pnpm'
+      - run: '"$FLUXER_CI_BIN" ci --step install_dependencies'
+      - run: '"$FLUXER_CI_BIN" ci --step typecheck'
+
+  test:
+    name: upstream tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      FLUXER_CI_BIN: ${{ github.workspace }}/target/debug/fluxer-ci
+      PNPM_TEST_WORKSPACE_CONCURRENCY: '2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: "1.100.1"
+          targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/ci-helper
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26'
+          cache: 'pnpm'
+      - run: '"$FLUXER_CI_BIN" ci --step install_dependencies'
+      - run: '"$FLUXER_CI_BIN" ci --step test'
