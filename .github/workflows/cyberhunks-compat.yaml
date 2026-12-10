@@ -7,6 +7,9 @@ on:
   push:
     branches:
       - cyberhunks
+  pull_request:
+    branches:
+      - cyberhunks
   workflow_dispatch:
   workflow_call:
 
@@ -15,6 +18,7 @@ permissions:
 
 concurrency:
   group: cyberhunks-compat-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   UPSTREAM: https://github.com/fluxerapp/fluxer.git

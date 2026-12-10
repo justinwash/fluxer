@@ -24,6 +24,8 @@ jobs:
   release:
     name: build and publish
     needs: compat
+    # The "release" environment holds the build until someone listed as its reviewer approves it.
+    environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:

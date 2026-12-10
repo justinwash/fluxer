@@ -44,7 +44,8 @@ commits changed in the move, which is the quickest check that nothing of ours go
 
 ## Building a release
 
-Actions tab → **cyberhunks release** → Run workflow (or `gh workflow run cyberhunks-release.yaml --ref cyberhunks`).
+Actions tab → **cyberhunks release** → Run workflow (or `gh workflow run cyberhunks-release.yaml --ref cyberhunks`),
+then approve it when it asks (the `release` environment).
 
 It builds the same native Linux tarball upstream ships, from this branch, and publishes it as a GitHub release named
 `cyberhunks@<version>` together with a rexctl built with the same version (rexctl updates itself first and refuses a
@@ -93,6 +94,23 @@ the next install of ours.
 - One feature per commit, with a clear message. Fix a feature by amending its commit
   (`git commit --fixup <sha>` then `git rebase -i --autosquash`) rather than stacking fixes, so the list stays short.
 - Don't reformat or reorder upstream code; it turns into conflicts at every update.
+
+## Working together
+
+The repository is Justin's (owner and admin). Collaborators are invited with write access, which lets them push
+branches, open and review pull requests and start workflows, but not change settings, secrets or protections.
+
+- **`cyberhunks` is protected** (ruleset "protect cyberhunks"): changes come in through a pull request with one
+  approval from someone other than the last person to push, the three compatibility checks have to pass, and merges
+  are rebase or squash only, so the branch stays a straight line of our commits. Nobody but the admin can push to it
+  directly, force-push it or delete it.
+- **Pulling in upstream is admin-only**, because the rebase needs a force-push. Collaborators can prepare one on a
+  branch (`git rebase --onto` as above, pushed as `update-<version>`) for the admin to check with `git range-diff` and
+  push.
+- **Releases need approval.** The release build runs in the `release` environment and waits until one of its
+  reviewers approves it in the Actions tab. Add trusted collaborators as reviewers there so releases don't wait for
+  one person.
+- **Installing a release** happens on the server, with each person's own server login.
 
 ## Licence
 
