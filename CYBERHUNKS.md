@@ -1,0 +1,79 @@
+# Cyberhunks fork of Fluxer
+
+This is the Fluxer that runs chat.cyberhunks.space: upstream Fluxer
+([fluxerapp/fluxer](https://github.com/fluxerapp/fluxer)) with our own changes on top. Nothing here is sent upstream.
+
+## How the branches work
+
+- **`cyberhunks`** is the branch we run. It is always one upstream release tag (`fluxer-release@<version>`) plus our
+  commits on top. Every change of ours is a commit on this branch.
+- **`main`** is upstream's branch as it was when the fork was made. We don't use it.
+- To see everything we've changed: `git log --oneline $(git describe --tags --abbrev=0 --match 'fluxer-release@*')..cyberhunks`
+
+## One-time setup of a clone
+
+```sh
+git clone https://github.com/justinwash/fluxer.git && cd fluxer
+git switch cyberhunks
+git remote add upstream https://github.com/fluxerapp/fluxer.git
+git config remote.upstream.tagOpt --no-tags
+git config --add remote.upstream.fetch '+refs/tags/fluxer-release@*:refs/tags/fluxer-release@*'
+git config rerere.enabled true      # remember how each conflict was fixed and reuse it next time
+git config rerere.autoupdate true
+git fetch upstream
+```
+
+## Pulling in a new upstream release
+
+Upstream ships several releases a day. Pick one when a feature or fix we want lands, or about weekly.
+
+```sh
+git fetch upstream
+git tag -l 'fluxer-release@*' --sort=-v:refname | head        # newest releases
+old=$(git describe --tags --abbrev=0 --match 'fluxer-release@*' cyberhunks)
+git rebase --onto fluxer-release@<new version> "$old" cyberhunks
+git push --force-with-lease origin cyberhunks
+```
+
+The rebase replays our commits on top of the new release. If upstream changed the same lines as one of ours, git
+stops at that commit: fix the files, `git add` them, `git rebase --continue`. With rerere on, git reapplies that fix
+by itself the next time the same conflict comes up.
+
+Before the push, `git range-diff "$old"..ORIG_HEAD fluxer-release@<new version>..cyberhunks` shows how each of our
+commits changed in the move, which is the quickest check that nothing of ours got lost.
+
+## Building a release
+
+Actions tab → **cyberhunks release** → Run workflow (or `gh workflow run cyberhunks-release.yaml --ref cyberhunks`).
+
+It builds the same native Linux tarball upstream ships, from this branch, and publishes it as a GitHub release named
+`cyberhunks@<version>` together with a rexctl built with the same version (rexctl updates itself first and refuses a
+binary whose version doesn't match) and `rexctl-release.json`, the file rexctl reads to find a release. Our version is
+the upstream version with the last number raised by how many commits we carry (Fluxer 2026.1210.62823 plus 3
+commits is 2026.1210.62826), so rexctl treats it as newer than the release it's built on and older than upstream's
+next one. A build takes roughly one to two hours.
+
+## Installing it on the server
+
+```sh
+sudo env REXCTL_RELEASE_URL=https://github.com/justinwash/fluxer/releases/latest/download/rexctl-release.json rexctl upgrade
+```
+
+rexctl backs up, swaps the release in, and keeps the previous release for `rexctl rollback`. Without
+`REXCTL_RELEASE_URL`, `rexctl upgrade` goes back to installing upstream's own releases, and our changes are gone until
+the next install of ours.
+
+## Keeping conflicts rare
+
+- Prefer what needs no fork at all: Caddy drop-ins in `/opt/fluxer/caddy.d`, the injected web script
+  (`/ext/discord-hub`), bots that use the API. Those never conflict.
+- Put our code in new files, under a `cyberhunks` folder or file name where the code allows it. Touch upstream files
+  only to call into ours, in as few lines as possible.
+- One feature per commit, with a clear message. Fix a feature by amending its commit
+  (`git commit --fixup <sha>` then `git rebase -i --autosquash`) rather than stacking fixes, so the list stays short.
+- Don't reformat or reorder upstream code; it turns into conflicts at every update.
+
+## Licence
+
+Fluxer is AGPL-3.0. Anyone using our server is entitled to the source we run, which this public fork provides. Keep
+it public and keep the release tags, so every build we run can be traced to its commit.
